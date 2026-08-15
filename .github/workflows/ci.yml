@@ -28,3 +28,11 @@ jobs:
         env:
           SELF_TEST: "1"
         run: node raido-scout.test.js
+
+      # Реальный прогон против Mistral API. Запускается ТОЛЬКО если
+      # задан секрет MISTRAL_API_KEY. Без него шаг пропускается (не падает).
+      - name: Live API test (Mistral)
+        if: ${{ secrets.MISTRAL_API_KEY != '' }}
+        env:
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+        run: node raido-scout.test.js
