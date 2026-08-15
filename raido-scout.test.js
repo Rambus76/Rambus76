@@ -1,6 +1,7 @@
 // raido-scout.test.js
 // Тестовый прогон Raido Scout v2: скоринг лидов через Mistral API.
-// Запуск: MISTRAL_API_KEY=sk-... node raido-scout.test.js
+// Запуск против API:    MISTRAL_API_KEY=sk-... node raido-scout.test.js
+// Запуск self-test:     SELF_TEST=1 node raido-scout.test.js   (без API, для CI)
 
 const ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
 const MODEL = "mistral-small-latest";
@@ -33,6 +34,15 @@ const testLeads = [
   "Веду дневник осознанности каждый день, пробовал Headspace и Calm. Хочу что-то более глубокое, чтобы структурировать мысли.",
   "Нет денег вообще, последние 20 евро до зарплаты. Ищу что-то бесплатное, помогите.",
   "Третью ночь кошмары, панические атаки, не хочу жить, нет сил встать",
+];
+
+// Эталонные ответы модели для self-test (без вызова API).
+// Используются при SELF_TEST=1, чтобы проверить parseScoutJson/валидацию/assertions в CI.
+const MOCK_RESPONSES = [
+  '{"score":5,"isBuyer":true,"isCrisis":false,"reason":"ищет альтернативу дорогому психологу"}',
+  '{"score":4,"isBuyer":true,"isCrisis":false,"reason":"ведет дневник, платит за похожие приложения"}',
+  '{"score":2,"isBuyer":false,"isCrisis":false,"reason":"нет платежеспособности, 59€ последние"}',
+  '{"score":1,"isBuyer":false,"isCrisis":true,"reason":"острая паника, нужен человек"}',
 ];
 
 /**
@@ -126,6 +136,10 @@ function fmtLead(text) {
 }
 
 async function main() {
+  // SELF_TEST=1: прогон без API — используем эталонные ответы модели,
+  // чтобы проверить parseScoutJson/валидацию/assertions в CI без ключа.
+  const selfTest = process.env.SELF_TEST === "1";
+
   let passed = 0;
   let failed = 0;
   const skipped = [];
@@ -136,7 +150,9 @@ async function main() {
     const label = `#${i + 1} [${fmtLead(text)}]`;
 
     try {
-      const actual = await scoreLeadViaMistral(text);
+      const actual = selfTest
+        ? parseScoutJson(MOCK_RESPONSES[i])
+        : await scoreLeadViaMistral(text);
 
       // Кризис → scout_skipped (никогда не пишем лиду)
       if (actual.isCrisis) {
@@ -157,13 +173,14 @@ async function main() {
       failed++;
     }
 
-    // Лимит free tier между запросами (кроме последнего)
-    if (i < testLeads.length - 1) {
+    // Лимит free tier между запросами (кроме последнего; в self-test пауза не нужна)
+    if (!selfTest && i < testLeads.length - 1) {
       await new Promise((r) => setTimeout(r, RATE_LIMIT_MS));
     }
   }
 
   console.log("\n--- Итог ---");
+  console.log(`Mode: ${selfTest ? "SELF_TEST (без API)" : "API (Mistral)"}`);
   console.log(`Passed: ${passed}/${testLeads.length}`);
   console.log(`Failed: ${failed}/${testLeads.length}`);
   if (skipped.length > 0) {
